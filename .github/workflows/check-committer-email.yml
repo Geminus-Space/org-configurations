@@ -1,0 +1,60 @@
+name: Enforce Company Email for committer
+on: [pull_request]
+
+jobs:
+  check-email:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0 # Fetch all history for the PR
+
+      - name: Validate commit emails
+        run: |
+          DOMAIN_1="@geminustech.com"
+          DOMAIN_2="@geminus.space"
+
+          echo "Checking commits in this Pull Request..."
+         
+          # Get all commit hashes in this PR
+          # PRs base branch is usually 'origin/main' or 'origin/master'
+          BASE_SHA=${{ github.event.pull_request.base.sha }}
+          HEAD_SHA=${{ github.event.pull_request.head.sha }}
+
+          COMMITS=$(git log $BASE_SHA..$HEAD_SHA --format="%H")
+
+          HAS_ERRORS=false
+
+          for COMMIT in $COMMITS; do
+            AUTHOR_EMAIL=$(git show -s --format='%ae' $COMMIT)
+            COMMITTER_EMAIL=$(git show -s --format='%ce' $COMMIT)
+
+            echo "Checking commit $COMMIT:"
+            echo "Author: $AUTHOR_EMAIL"
+            echo "Committer: $COMMITTER_EMAIL"
+
+            # Check if Author email ends with either domain
+            if [[ "$AUTHOR_EMAIL" != *"$DOMAIN_1" && "$AUTHOR_EMAIL" != *"$DOMAIN_2" ]]; then
+              echo "❌ ERROR: Author email $AUTHOR_EMAIL does not match $DOMAIN_1 or $DOMAIN_2"
+              HAS_ERRORS=true
+            fi
+
+            # Check if Committer email ends with either domain
+            if [[ "$COMMITTER_EMAIL" != *"$DOMAIN_1" && "$COMMITTER_EMAIL" != *"$DOMAIN_2" ]]; then
+              echo "❌ ERROR: Committer email $COMMITTER_EMAIL does not match $DOMAIN_1 or $DOMAIN_2"
+              HAS_ERRORS=true
+            fi
+          done
+
+          if [ "$HAS_ERRORS" = true ]; then
+            echo "Validation failed! All the git commits created in the PR branch should be authored using your company email ID."
+            echo "Please configure your git email:"
+            echo "git config user.email 'name$DOMAIN_1' OR git config user.email 'name$DOMAIN_2'"
+            echo "Then amend your commit: git commit --amend --reset-author"
+            echo "If you have multiple commits, you may need to rebase: git rebase -i HEAD~N --exec 'git commit --amend --reset-author --no-edit'"
+            exit 1
+          else
+            echo "✅ All commit emails match valid company domains."
+          fi
+
